@@ -1,0 +1,7 @@
+.venv/
+storage/
+.ruff_cache/
+__pycache__/
+.pytest_cache/
+*.pyc
+platform_runs.jsonl

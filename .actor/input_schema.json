@@ -1,0 +1,171 @@
+{
+  "title": "US Contractor License Lead Feed input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "states": {
+      "title": "States",
+      "type": "array",
+      "editor": "select",
+      "description": "Official state boards to read. WA (L&I), TX (TDLR), CA (CSLB), AZ (ROC), OR (CCB). Each state is fetched independently: if one board is down, the others still deliver.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "WA",
+          "TX",
+          "CA",
+          "AZ",
+          "OR"
+        ],
+        "enumTitles": [
+          "Washington (L&I)",
+          "Texas (TDLR)",
+          "California (CSLB)",
+          "Arizona (ROC)",
+          "Oregon (CCB)"
+        ]
+      },
+      "prefill": [
+        "WA",
+        "TX"
+      ],
+      "default": [
+        "WA"
+      ]
+    },
+    "trades": {
+      "title": "Trades",
+      "type": "array",
+      "editor": "stringList",
+      "description": "Optional. Plain trades like plumbing, electrical, hvac, roofing, solar, pool, painting, landscaping, general, or a board code like C-36 (CA) or CR-42 (AZ). Supported trade words: general, plumbing, electrical, hvac, roofing, solar, pool, painting, landscaping, flooring, concrete, masonry, tile, drywall, insulation, carpentry, fencing, glass, fire-protection, low-voltage, security, sign, elevator, well-drilling, demolition, excavation, tree, siding, gutters, garage-doors, handyman, appliance, sheet-metal, asbestos. Empty = all trades (California needs at least one trade).",
+      "prefill": [
+        "electrical"
+      ]
+    },
+    "cities": {
+      "title": "Cities",
+      "type": "array",
+      "editor": "stringList",
+      "description": "Optional. Business city as listed by the board, e.g. Seattle, Austin, Phoenix. Exact city name, case-insensitive."
+    },
+    "zipCodes": {
+      "title": "ZIP codes",
+      "type": "array",
+      "editor": "stringList",
+      "description": "Optional. 5-digit business ZIP codes."
+    },
+    "counties": {
+      "title": "Counties",
+      "type": "array",
+      "editor": "stringList",
+      "description": "Optional. County names without the word County, e.g. King, Travis, Maricopa. For WA and AZ the county comes from the ZIP code (US Census ZIP-to-county file)."
+    },
+    "licenseStatus": {
+      "title": "License status",
+      "type": "array",
+      "editor": "select",
+      "description": "Which license statuses to return. Default: ACTIVE only. Pick ANY to include every status. Status-change alerts are always reported whatever you pick here.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "SUSPENDED",
+          "EXPIRED",
+          "REVOKED",
+          "INACTIVE",
+          "OTHER",
+          "ANY"
+        ]
+      },
+      "default": [
+        "ACTIVE"
+      ]
+    },
+    "issuedAfter": {
+      "title": "Issued on or after",
+      "type": "string",
+      "editor": "textfield",
+      "description": "Optional. YYYY-MM-DD, or a relative window like 30 days or 6 months (= licensed in the last 30 days / 6 months). Texas publishes no issue date, so Texas is skipped (with an explanation row) when this is set."
+    },
+    "issuedBefore": {
+      "title": "Issued on or before",
+      "type": "string",
+      "editor": "textfield",
+      "description": "Optional. YYYY-MM-DD or a relative value like 1 year."
+    },
+    "mode": {
+      "title": "Mode",
+      "type": "string",
+      "editor": "select",
+      "description": "All matching licenses, or a monitoring feed. Monitoring modes compare with the snapshot saved by your previous run with the same filters and return only what changed. The first monitoring run saves the baseline.",
+      "enum": [
+        "all",
+        "newSinceLastRun",
+        "statusChanges",
+        "newAndStatusChanges"
+      ],
+      "enumTitles": [
+        "All matching licenses",
+        "New licenses since last run",
+        "Status-change alerts (suspended, expired, revoked, reinstated)",
+        "New licenses + status-change alerts"
+      ],
+      "default": "all"
+    },
+    "maxResults": {
+      "title": "Max rows",
+      "type": "integer",
+      "description": "Hard cap on charged rows for the run. Split evenly across states unless you set Max rows per state.",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 100,
+      "prefill": 10
+    },
+    "maxResultsPerState": {
+      "title": "Max rows per state (optional)",
+      "type": "integer",
+      "description": "Optional cap per state. Empty = Max rows divided by the number of states.",
+      "minimum": 0,
+      "maximum": 100000
+    },
+    "enrichWebsites": {
+      "title": "Find verified websites (+$0.004 each found)",
+      "type": "boolean",
+      "description": "Off by default. Looks up each business's own website with a web search and keeps it only when the homepage shows the license phone number or the exact business name. Never guessed. Skipped for licenses held in a person's own name. Adds a few seconds per row.",
+      "default": false
+    },
+    "maxWebsiteLookups": {
+      "title": "Max website lookups",
+      "type": "integer",
+      "description": "Caps website lookups per run. Rows beyond the cap are delivered without a website.",
+      "minimum": 0,
+      "maximum": 2000,
+      "default": 50
+    },
+    "emitAllOnFirstRun": {
+      "title": "First monitoring run returns current matches",
+      "type": "boolean",
+      "description": "In monitoring modes, the first run (no snapshot yet) returns the currently matching licenses (up to Max rows) as the baseline. Turn off to only save the baseline silently (free).",
+      "default": true
+    },
+    "includeRemovedAlerts": {
+      "title": "Alert when a license drops off the board's current list",
+      "type": "boolean",
+      "description": "TX, CA, AZ and OR publish current licenses only. When a license from your last snapshot is no longer listed (expired, cancelled, suspended or revoked), emit a removedFromSource alert.",
+      "default": true
+    },
+    "snapshotName": {
+      "title": "Snapshot name (optional)",
+      "type": "string",
+      "editor": "textfield",
+      "description": "Optional. By default the snapshot is keyed by a hash of your filters, so each saved task keeps its own history. Set a name to share or reset a snapshot on purpose."
+    },
+    "includeStateSummaryRows": {
+      "title": "Add a free summary row per state",
+      "type": "boolean",
+      "description": "Adds one free stateStatus row per state. Errors, skipped states and states with 0 results always get a row.",
+      "default": false
+    }
+  },
+  "required": []
+}

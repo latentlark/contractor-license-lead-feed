@@ -1,0 +1,15 @@
+{
+  "actorSpecification": 1,
+  "name": "contractor-license-lead-feed",
+  "title": "US Contractor License Lead Feed (New Licensees + Alerts)",
+  "description": "Official contractor license data from WA, TX, CA, AZ and OR in one clean schema. Filter by trade, city, ZIP, county, status and issue date. New-licensee feed, suspended/expired alerts, optional verified website. Pay per row.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "input": "./input_schema.json",
+  "dockerfile": "../Dockerfile",
+  "readme": "../README.md",
+  "defaultMemoryMbytes": 256,
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  }
+}

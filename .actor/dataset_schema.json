@@ -1,0 +1,391 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "rowType": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "alertType": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "state": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "licenseNumber": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "businessName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dbaName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "licenseType": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "classification": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "trades": {
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "status": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "statusRaw": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "previousStatus": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "issueDate": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "expirationDate": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "yearsLicensed": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "businessType": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "isIndividual": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "phone": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "address": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "city": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "zip": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "county": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "countySource": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bondCompany": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bondAmount": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "insuranceType": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "insuranceCompany": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "insuranceExpirationDate": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "website": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "websiteDomain": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "websiteMatch": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "websiteSource": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "websitePhone": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "sourceName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "sourceUrl": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "sourceLicense": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "verifyUrl": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "detectedAt": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "note": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "additionalProperties": true
+  },
+  "views": {
+    "overview": {
+      "title": "Licenses (overview)",
+      "transformation": {
+        "fields": [
+          "rowType",
+          "alertType",
+          "state",
+          "licenseNumber",
+          "businessName",
+          "classification",
+          "status",
+          "previousStatus",
+          "issueDate",
+          "expirationDate",
+          "phone",
+          "website",
+          "city",
+          "zip",
+          "county",
+          "verifyUrl",
+          "note"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "rowType": {
+            "label": "Row",
+            "format": "text"
+          },
+          "alertType": {
+            "label": "Alert",
+            "format": "text"
+          },
+          "state": {
+            "label": "State",
+            "format": "text"
+          },
+          "licenseNumber": {
+            "label": "License #",
+            "format": "text"
+          },
+          "businessName": {
+            "label": "Business",
+            "format": "text"
+          },
+          "classification": {
+            "label": "Classification",
+            "format": "text"
+          },
+          "status": {
+            "label": "Status",
+            "format": "text"
+          },
+          "previousStatus": {
+            "label": "Previous status",
+            "format": "text"
+          },
+          "issueDate": {
+            "label": "Issued",
+            "format": "text"
+          },
+          "expirationDate": {
+            "label": "Expires",
+            "format": "text"
+          },
+          "phone": {
+            "label": "Phone",
+            "format": "text"
+          },
+          "website": {
+            "label": "Website",
+            "format": "link"
+          },
+          "city": {
+            "label": "City",
+            "format": "text"
+          },
+          "zip": {
+            "label": "ZIP",
+            "format": "text"
+          },
+          "county": {
+            "label": "County",
+            "format": "text"
+          },
+          "verifyUrl": {
+            "label": "Verify",
+            "format": "link"
+          },
+          "note": {
+            "label": "Note",
+            "format": "text"
+          }
+        }
+      }
+    },
+    "export": {
+      "title": "Export (all fields, stable order)",
+      "transformation": {
+        "fields": [
+          "rowType",
+          "alertType",
+          "state",
+          "licenseNumber",
+          "businessName",
+          "dbaName",
+          "licenseType",
+          "classification",
+          "trades",
+          "status",
+          "statusRaw",
+          "previousStatus",
+          "issueDate",
+          "expirationDate",
+          "yearsLicensed",
+          "businessType",
+          "isIndividual",
+          "phone",
+          "address",
+          "city",
+          "zip",
+          "county",
+          "countySource",
+          "bondCompany",
+          "bondAmount",
+          "insuranceType",
+          "insuranceCompany",
+          "insuranceExpirationDate",
+          "website",
+          "websiteDomain",
+          "websiteMatch",
+          "websiteSource",
+          "websitePhone",
+          "sourceName",
+          "sourceUrl",
+          "sourceLicense",
+          "verifyUrl",
+          "detectedAt",
+          "note"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+.venv
+storage
+__pycache__
+.git
+assets
+tests
+.pytest_cache
+run_local.sh
+push.py
+platform_tests.py

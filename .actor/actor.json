@@ -11,5 +11,6 @@
   "defaultMemoryMbytes": 256,
   "storages": {
     "dataset": "./dataset_schema.json"
-  }
+  },
+  "output": "./output_schema.json"
 }

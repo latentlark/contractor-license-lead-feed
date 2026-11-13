@@ -1,0 +1,19 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Contractor license leads",
+  "description": "One dataset item per license, new licensee or status-change alert, plus free per-state status rows and a run summary.",
+  "properties": {
+    "overview": {
+      "type": "string",
+      "title": "Licenses",
+      "description": "State, license number, business name, trade, status, issue and expiry dates, phone, city, ZIP, county, website.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Summary",
+      "description": "Per-state rows, new licensees, alerts, errors and website lookups.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/SUMMARY"
+    }
+  }
+}

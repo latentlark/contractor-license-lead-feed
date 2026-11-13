@@ -399,8 +399,10 @@ async def run() -> None:
     async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True, timeout=60) as client:
         tasks = [asyncio.create_task(do_state(s, client)) for s in f.states]
         done, pending = await asyncio.wait(tasks, timeout=max(5.0, deadline - time.monotonic() + 15))
-        for t in pending:
-            t.cancel()
+        if pending:
+            async with lock:  # never cancel a state mid push+charge
+                for t in pending:
+                    t.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         for t in done:
@@ -423,8 +425,11 @@ async def run() -> None:
         ps = per_state.get(s) or {'status': 'error', 'error': 'not started (time budget)', 'rows': 0}
         produced = ps.get('rows', 0)
         if cfg['stateRows'] or ps['status'] != 'ok' or produced == 0 or (monitor and ps.get('note')):
-            if ps['status'] == 'error':
-                note = f"{s} failed: {ps.get('error')}. Other states were not affected; rerun later for {s}."
+            if ps['status'] == 'error' and produced:
+                note = (f"{s}: stopped early ({str(ps.get('error')).rstrip('.')}). {produced} rows were delivered and kept; "
+                        f"rerun later or narrow the filters to get the rest of {s}.")
+            elif ps['status'] == 'error':
+                note = f"{s} failed: {str(ps.get('error')).rstrip('.')}. Other states were not affected; rerun later for {s}."
             elif ps['status'] == 'skipped':
                 note = f"{s} skipped: {ps.get('note')}"
             elif produced == 0 and not monitor:
@@ -454,6 +459,8 @@ async def run() -> None:
     for s in f.states:
         ps = per_state.get(s) or {}
         tag = ps.get('status', 'error')
+        if tag == 'error' and ps.get('rows', 0):
+            tag = 'partial'
         parts.append(f"{s} {ps.get('rows', 0)}" + ('' if tag == 'ok' else f' ({tag})'))
     msg = f"{st['charged']} rows: " + ', '.join(parts) + '.'
     if monitor:

@@ -5,3 +5,7 @@ __pycache__/
 .pytest_cache/
 *.pyc
 platform_runs.jsonl
+.env
+.env.*
+.secrets/
+*.pem

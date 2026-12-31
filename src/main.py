@@ -41,13 +41,16 @@ class InputError(Exception):
     pass
 
 
-async def push(row: dict[str, Any], charge: str | None = None) -> None:
+class DeliveryError(Exception):
+    pass
+
+
+async def push(row: dict[str, Any], charge: str | None = None) -> Any:
     row = order_row(row)
-    if charge:
-        await Actor.push_data(row, charged_event_name=charge)
-    else:
-        await Actor.push_data(row)
-    _pushed['n'] += 1
+    result = await Actor.push_data(row, charged_event_name=charge) if charge else await Actor.push_data(row)
+    if not charge or result.charged_count or not result.event_charge_limit_reached:
+        _pushed['n'] += 1
+    return result
 
 
 def info_row(row_type: str, note: str, **kw: Any) -> dict[str, Any]:
@@ -189,7 +192,7 @@ async def run() -> None:
     cm = Actor.get_charging_manager()
     lock = asyncio.Lock()
     seen: set[str] = set()
-    st = {'charged': 0, 'reserved': 0, 'limit': False, 'dupes': 0, 'sites': 0, 'lookups': 0, 'websiteCharged': 0}
+    st = {'charged': 0, 'delivered': 0, 'deliveryHalted': False, 'reserved': 0, 'limit': False, 'dupes': 0, 'sites': 0, 'lookups': 0, 'websiteCharged': 0}
     per_state: dict[str, dict[str, Any]] = {}
 
     # Snapshot (monitor modes)
@@ -233,48 +236,82 @@ async def run() -> None:
 
     def reserve(state: str) -> bool:
         ps = per_state[state]
-        if st['limit'] or st['charged'] + st['reserved'] >= cfg['maxResults'] or ps['rows'] + ps['reserved'] >= cfg['perState']:
+        if st['limit'] or st['deliveryHalted'] or st['delivered'] + st['reserved'] >= cfg['maxResults'] or ps['rows'] + ps['reserved'] >= cfg['perState']:
             return False
         allowed = cm.calculate_max_event_charge_count_within_limit(EV_LICENSE)
         if allowed is not None and allowed - st['reserved'] < 1:
-            st['limit'] = True
+            if allowed < 1:
+                st['limit'] = True
             return False
         st['reserved'] += 1
         ps['reserved'] += 1
         return True
 
-    async def flush(state: str, buf: list[dict[str, Any]], ctx: Ctx | None = None) -> None:
+    async def flush(state: str, buf: list[dict[str, Any]], ctx: Ctx | None = None, diff: StateDiff | None = None) -> None:
         if not buf:
             return
-        if ctx is not None and ctx.detail:
-            todo = [r for r in buf if r.get('_azLicenseId')]
-            for i in range(0, len(todo), 8):
-                await asyncio.gather(*(ctx.detail(r) for r in todo[i:i + 8]), return_exceptions=True)
-        if finder:
-            await asyncio.gather(*(enrich(r) for r in buf))
-        async with lock:
-            for r in buf:
-                st['reserved'] -= 1
-                per_state[state]['reserved'] -= 1
-                await push(r, EV_LICENSE)
-                st['charged'] += 1
-                per_state[state]['rows'] += 1
-                if r.get('website'):
-                    st['sites'] += 1
+        # Transfer ownership before any non-idempotent I/O: an error handler must
+        # never replay a buffer that may already have reached the dataset.
+        batch, buf[:] = buf[:], []
+        ps = per_state[state]
+        confirmed = 0
+        attempted = 0
+        try:
+            if ctx is not None and ctx.detail:
+                todo = [r for r in batch if r.get('_azLicenseId')]
+                for i in range(0, len(todo), 8):
+                    await asyncio.gather(*(ctx.detail(r) for r in todo[i:i + 8]), return_exceptions=True)
+            if finder:
+                await asyncio.gather(*(enrich(r) for r in batch))
+            async with lock:
+                for r in batch:
+                    if st['deliveryHalted'] or st['limit']:
+                        break
+                    attempted += 1
                     try:
-                        await Actor.charge(EV_WEBSITE)
-                        st['websiteCharged'] += 1
-                    except Exception as e:  # noqa: BLE001
-                        Actor.log.warning(f'website-found charge skipped: {redact(e)}')
-        buf.clear()
+                        result = await push(r, EV_LICENSE)
+                    except Exception as e:
+                        st['deliveryHalted'] = True
+                        ps['deliveryUncertain'] += 1
+                        raise DeliveryError('Dataset delivery could not be confirmed; not retried.') from e
+                    if result.event_charge_limit_reached:
+                        st['limit'] = True
+                        if not result.charged_count:
+                            ps['deliveryUncertain'] += 1
+                            break
+                    confirmed += 1
+                    st['reserved'] -= 1
+                    ps['reserved'] -= 1
+                    st['delivered'] += 1
+                    st['charged'] += result.charged_count
+                    ps['rows'] += 1
+                    count_key = {'newLicense': 'new', 'statusChange': 'removed' if r.get('alertType') == 'removedFromSource' else 'alerts',
+                                 'license': 'baselineRows' if diff is not None else None}.get(r.get('rowType'))
+                    if count_key:
+                        ps[count_key] = ps.get(count_key, 0) + 1
+                    if r.get('website'):
+                        st['sites'] += 1
+                        try:
+                            website_charge = await Actor.charge(EV_WEBSITE)
+                            st['websiteCharged'] += website_charge.charged_count
+                        except Exception as e:  # noqa: BLE001
+                            Actor.log.warning(f'website-found charge skipped: {redact(e)}')
+        finally:
+            # All reservations belong to this detached batch, including rows not attempted.
+            st['reserved'] -= len(batch) - confirmed
+            ps['reserved'] -= len(batch) - confirmed
+            ps['rowsNotAttempted'] += len(batch) - attempted
+            if diff is not None:
+                for r in batch[confirmed:]:
+                    diff.keep_previous(r.get('_deliverySnapshotKey') or lic_key(r))
 
     def is_full(state: str) -> bool:
         ps = per_state[state]
-        return st['limit'] or st['charged'] + st['reserved'] >= cfg['maxResults'] or ps['rows'] + ps['reserved'] >= cfg['perState']
+        return st['limit'] or st['deliveryHalted'] or st['delivered'] + st['reserved'] >= cfg['maxResults'] or ps['rows'] + ps['reserved'] >= cfg['perState']
 
     async def do_state(state: str, client: httpx.AsyncClient) -> None:
         ps = per_state[state] = {'state': state, 'status': 'ok', 'scanned': 0, 'matched': 0, 'rows': 0, 'reserved': 0,
-                                 'new': 0, 'alerts': 0, 'removed': 0, 'error': None, 'note': None, 'complete': False,
+                                 'new': 0, 'alerts': 0, 'removed': 0, 'deliveryUncertain': 0, 'rowsNotAttempted': 0, 'error': None, 'note': None, 'complete': False,
                                  'source': SOURCES[state]['url']}
         ctx = Ctx(client=client, deadline=deadline, log=Actor.log, base_urls=cfg['testSourceUrls'])
         prev_state = (snap.get('states') or {}).get(state) if monitor else None
@@ -305,7 +342,7 @@ async def run() -> None:
                     row['rowType'] = 'license'
                     buf.append(row)
                     if len(buf) >= (8 if finder else 50):
-                        await flush(state, buf, ctx)
+                        await flush(state, buf, ctx, diff)
                     continue
                 # monitor modes: full scan, diff against snapshot
                 if not row_matches(row, f, check_status=False) or key in diff.seen:
@@ -324,19 +361,16 @@ async def run() -> None:
                 if not emit:
                     continue
                 if key in seen or not reserve(state):
-                    if not baseline_run:
-                        diff.keep_previous(key)
+                    diff.keep_previous(key)
                     continue
                 seen.add(key)
                 row['rowType'] = emit
-                cnt = {'newLicense': 'new', 'statusChange': 'alerts', 'license': 'baselineRows'}[emit]
-                ps[cnt] = ps.get(cnt, 0) + 1
                 buf.append(row)
                 if len(buf) >= (8 if finder else 50):
-                    await flush(state, buf, ctx)
+                    await flush(state, buf, ctx, diff)
             else:
-                ps['complete'] = ctx.complete or monitor
-            await flush(state, buf, ctx)
+                ps['complete'] = ctx.complete
+            await flush(state, buf, ctx, diff)
             if monitor and ps['complete'] and diff.has_baseline and want_changes and cfg['removedAlerts'] \
                     and state in CURRENT_ONLY:
                 for key, prev in diff.removed():
@@ -353,11 +387,11 @@ async def run() -> None:
                                  previousStatus=prev[0], alertType='removedFromSource', expirationDate=prev[1],
                                  sourceName=SOURCES[state]['name'], sourceUrl=SOURCES[state]['url'],
                                  sourceLicense=SOURCES[state]['license'])
-                    ps['removed'] += 1
+                    r['_deliverySnapshotKey'] = key
                     buf.append(r)
                     if len(buf) >= 50:
-                        await flush(state, buf, ctx)
-                await flush(state, buf, ctx)
+                        await flush(state, buf, ctx, diff)
+                await flush(state, buf, ctx, diff)
             if monitor:
                 if not ps['complete']:
                     diff.carry_unseen()
@@ -366,13 +400,23 @@ async def run() -> None:
                 if baseline_run:
                     ps['note'] = (ps['note'] or '') + f' Baseline saved with {len(diff.next)} licenses; the next run with the ' \
                         'same filters returns only new licenses and status changes.'
+        except DeliveryError as e:
+            ps['status'] = 'error'
+            ps['complete'] = False
+            ps['error'] = str(e)
+            if monitor:
+                diff.carry_unseen()
+                snap.setdefault('states', {})[state] = {'lic': diff.next, 'complete': False, 'savedAt': now_iso(), 'count': len(diff.next)}
         except SkipState as e:
             ps['status'] = 'skipped'
             ps['note'] = str(e)
         except SourceError as e:
             ps['status'] = 'error'
             ps['error'] = redact(str(e))[:500]
-            await flush(state, buf, ctx)
+            try:
+                await flush(state, buf, ctx, diff)
+            except DeliveryError as delivery_error:
+                ps['error'] += f'; {delivery_error}'
         except asyncio.CancelledError:
             ps['status'] = 'error'
             ps['error'] = 'Stopped at the time budget; rows already saved are kept.'
@@ -382,7 +426,7 @@ async def run() -> None:
             ps['error'] = redact(f'{type(e).__name__}: {e}')[:500]
             Actor.log.exception(f'{state} failed')
             try:
-                await flush(state, buf, ctx)
+                await flush(state, buf, ctx, diff)
             except Exception:  # noqa: BLE001
                 pass
         finally:
@@ -424,12 +468,16 @@ async def run() -> None:
     for s in f.states:
         ps = per_state.get(s) or {'status': 'error', 'error': 'not started (time budget)', 'rows': 0}
         produced = ps.get('rows', 0)
-        if cfg['stateRows'] or ps['status'] != 'ok' or produced == 0 or (monitor and ps.get('note')):
-            if ps['status'] == 'error' and produced:
+        if cfg['stateRows'] or ps['status'] != 'ok' or produced == 0 or ps.get('deliveryUncertain') or ps.get('rowsNotAttempted') or (monitor and (ps.get('note') or not ps.get('complete'))):
+            if ps.get('deliveryUncertain') or ps.get('rowsNotAttempted'):
+                note = (f"{s}: delivery stopped. {produced} confirmed rows; "
+                        f"{ps['deliveryUncertain']} uncertain and {ps['rowsNotAttempted']} buffered rows not attempted. "
+                        'Check SUMMARY and the dataset; the next monitor run may repeat an uncertain row.')
+            elif ps['status'] == 'error' and produced:
                 note = (f"{s}: stopped early ({str(ps.get('error')).rstrip('.')}). {produced} rows were delivered and kept; "
                         f"rerun later or narrow the filters to get the rest of {s}.")
             elif ps['status'] == 'error':
-                note = f"{s} failed: {str(ps.get('error')).rstrip('.')}. Other states were not affected; rerun later for {s}."
+                note = f"{s} failed: {str(ps.get('error')).rstrip('.')}. Check per-state results; rerun later for {s}."
             elif ps['status'] == 'skipped':
                 note = f"{s} skipped: {ps.get('note')}"
             elif produced == 0 and not monitor:
@@ -437,6 +485,8 @@ async def run() -> None:
                         'remove the city/ZIP/county filter, widen the issue-date range or set license status to ANY.')
             elif produced == 0 and monitor and ps.get('note') and 'Baseline saved' in ps['note']:
                 note = f"{s}: {ps['note'].strip()}"
+            elif produced == 0 and monitor and not ps.get('complete'):
+                note = f"{s}: incomplete scan; no new rows delivered. No removals inferred. {ps.get('note') or ''}".strip()
             elif produced == 0 and monitor:
                 note = (f"{s}: no new licenses or status changes since the last run with these filters "
                         f"({ps.get('matched', 0)} matching licenses tracked). {ps.get('note') or ''}").strip()
@@ -447,7 +497,7 @@ async def run() -> None:
                                 sourceLicense=SOURCES[s]['license']))
 
     summary = {'mode': mode, 'snapshotKey': skey if monitor else None, 'filters': f.key_dict(),
-               'statuses': f.statuses, 'rowsCharged': st['charged'], 'duplicatesSkipped': st['dupes'],
+               'statuses': f.statuses, 'rowsCharged': st['charged'], 'rowsDelivered': st['delivered'], 'deliveryHalted': st['deliveryHalted'], 'duplicatesSkipped': st['dupes'],
                'websiteLookups': st['lookups'], 'websitesFound': st['sites'], 'stoppedByChargeLimit': st['limit'],
                'perState': [{k: v for k, v in ps.items() if k != 'reserved'} for ps in per_state.values()],
                'seconds': round(time.monotonic() - t0, 1), 'finishedAt': now_iso()}
@@ -462,11 +512,13 @@ async def run() -> None:
         if tag == 'error' and ps.get('rows', 0):
             tag = 'partial'
         parts.append(f"{s} {ps.get('rows', 0)}" + ('' if tag == 'ok' else f' ({tag})'))
-    msg = f"{st['charged']} rows: " + ', '.join(parts) + '.'
+    msg = f"{st['delivered']} confirmed rows: " + ', '.join(parts) + '.'
     if monitor:
         msg += f" Mode {mode}."
     if cfg['enrich']:
         msg += f" Websites verified for {st['sites']}/{st['lookups']} looked up."
     if st['limit']:
         msg += ' Stopped early: maximum charge for this run reached.'
+    if st['deliveryHalted']:
+        msg += ' Delivery uncertain; no automatic replay. Check SUMMARY.'
     await Actor.set_status_message(msg[:900], is_terminal=True)
